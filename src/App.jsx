@@ -1,55 +1,49 @@
 import { useEffect, useState } from 'react'
+import {
+  HashRouter,
+  Link,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
+import Home from './pages/Home'
+import './App.css'
 
+const base = '/SDEV-255-Project'
+const indexPath = `${base}/courses`
+const addPath = `${base}/add-course`
 const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
-const coursesUrl = `${apiUrl}/api/courses`
-const fieldStyle = { display: 'block', width: '100%' }
 
-export default function App() {
-  const [courses, setCourses] = useState(null)
-  const [editingCourse, setEditingCourse] = useState(null)
-  const [error, setError] = useState('')
+async function courseRequest(path = '', options) {
+  const response = await fetch(`${apiUrl}/api/courses${path}`, options)
+  if (response.status === 204) return
+
+  const data = await response.json()
+  if (!response.ok) throw new Error(data.error || 'The request failed.')
+  return data
+}
+
+function CoursePage({ courses, mode, onSave, onDelete }) {
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const course = courses.find(item => item._id === id)
   const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
 
-  useEffect(() => {
-    fetch(coursesUrl)
-      .then(response => {
-        if (!response.ok) throw new Error('Could not load courses.')
-        return response.json()
-      })
-      .then(setCourses)
-      .catch(error => setError(error.message))
-  }, [])
+  if (mode !== 'add' && !course) {
+    return <p>Course not found. <Link to={indexPath}>Back to Courses</Link></p>
+  }
 
-  async function saveCourse(event) {
+  async function submit(event) {
     event.preventDefault()
-
-    const form = event.currentTarget
-    const course = Object.fromEntries(new FormData(form))
+    const values = Object.fromEntries(new FormData(event.currentTarget))
     setBusy(true)
     setError('')
 
     try {
-      const response = await fetch(
-        editingCourse ? `${coursesUrl}/${editingCourse._id}` : coursesUrl,
-        {
-          method: editingCourse ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(course),
-        },
-      )
-
-      const savedCourse = await response.json()
-      if (!response.ok) {
-        throw new Error(savedCourse.error || 'Could not save the course.')
-      }
-
-      setCourses(current =>
-        editingCourse
-          ? current.map(item => item._id === savedCourse._id ? savedCourse : item)
-          : [...current, savedCourse],
-      )
-      form.reset()
-      setEditingCourse(null)
+      await onSave(values, id)
+      navigate(indexPath)
     } catch (error) {
       setError(error.message)
     } finally {
@@ -57,125 +51,152 @@ export default function App() {
     }
   }
 
-  async function deleteCourse(course) {
+  async function remove() {
     if (!window.confirm(`Delete ${course.number} — ${course.name}?`)) return
-
     setBusy(true)
     setError('')
 
     try {
-      const response = await fetch(`${coursesUrl}/${course._id}`, {
-        method: 'DELETE',
-      })
-      if (!response.ok) throw new Error('Could not delete the course.')
-
-      setCourses(current => current.filter(item => item._id !== course._id))
-      if (editingCourse?._id === course._id) setEditingCourse(null)
+      await onDelete(id)
+      navigate(indexPath)
     } catch (error) {
       setError(error.message)
     } finally {
       setBusy(false)
     }
+  }
+
+  if (mode === 'view') {
+    return (
+      <article className="card p-4">
+        <h1>{course.number} — {course.name}</h1>
+        <p>{course.description}</p>
+        {error && <p role="alert">{error}</p>}
+        <div className="d-flex gap-2">
+          <Link className="btn btn-outline-secondary" to={indexPath}>Back</Link>
+          <Link className="btn btn-primary" to={`${base}/edit-course/${id}`}>Edit</Link>
+          <button className="btn btn-outline-danger" disabled={busy} onClick={remove}>
+            Delete
+          </button>
+        </div>
+      </article>
+    )
   }
 
   return (
-    <main>
-      <h1>Courses</h1>
-
-      <form
-        key={editingCourse?._id ?? 'new'}
-        onSubmit={saveCourse}
-        style={{
-          display: 'grid',
-          gap: '0.75rem',
-          maxWidth: '24rem',
-          margin: '2rem auto',
-          textAlign: 'left',
-        }}
-      >
+    <section className="mx-auto" style={{ maxWidth: '28rem' }}>
+      <h1>{mode === 'add' ? 'Add Course' : 'Edit Course'}</h1>
+      {error && <p role="alert">{error}</p>}
+      <form key={id ?? 'new'} onSubmit={submit} className="d-grid gap-3">
         <label>
           Course code
-          <input
-            name="number"
-            defaultValue={editingCourse?.number ?? ''}
-            required
-            maxLength={24}
-            style={fieldStyle}
-          />
+          <input className="form-control" name="number"
+            defaultValue={course?.number} required maxLength={24} />
         </label>
-
         <label>
           Course name
-          <input
-            name="name"
-            defaultValue={editingCourse?.name ?? ''}
-            required
-            maxLength={120}
-            style={fieldStyle}
-          />
+          <input className="form-control" name="name"
+            defaultValue={course?.name} required maxLength={120} />
         </label>
-
         <label>
           Description
-          <textarea
-            name="description"
-            defaultValue={editingCourse?.description ?? ''}
-            required
-            maxLength={1000}
-            rows={3}
-            style={fieldStyle}
-          />
+          <textarea className="form-control" name="description" rows={3}
+            defaultValue={course?.description} required maxLength={1000} />
         </label>
-
-        <button type="submit" disabled={busy || courses === null}>
-          {editingCourse ? 'Save changes' : 'Add course'}
+        <button className="btn btn-primary" type="submit" disabled={busy}>
+          {mode === 'add' ? 'Add course' : 'Save changes'}
         </button>
-
-        {editingCourse && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setEditingCourse(null)}
-          >
-            Cancel edit
-          </button>
-        )}
+        <Link className="btn btn-outline-secondary" to={indexPath}>Cancel</Link>
       </form>
+    </section>
+  )
+}
 
-      {error && <p role="alert">{error}</p>}
-      {!error && courses === null && <p>Loading courses…</p>}
-      {courses?.length === 0 && <p>No courses yet.</p>}
+export default function App() {
+  const [courses, setCourses] = useState(null)
+  const [error, setError] = useState('')
 
-      <ul style={{ listStyle: 'none', paddingLeft: 0 }}>
-        {courses?.map(course => (
-          <li key={course._id} style={{ marginBottom: '1rem' }}>
-            <strong>{course.number} — {course.name}</strong>
-            <p>{course.description}</p>
+  useEffect(() => {
+    courseRequest().then(setCourses).catch(error => setError(error.message))
+  }, [])
 
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={`Edit ${course.name}`}
-              onClick={() => {
-                setError('')
-                setEditingCourse(course)
-                window.scrollTo(0, 0)
-              }}
-            >
-              Edit
-            </button>{' '}
+  async function saveCourse(course, id) {
+    const saved = await courseRequest(id ? `/${id}` : '', {
+      method: id ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(course),
+    })
 
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={`Delete ${course.name}`}
-              onClick={() => deleteCourse(course)}
-            >
-              Delete
-            </button>
-          </li>
-        ))}
-      </ul>
-    </main>
+    setCourses(current => id
+      ? current.map(item => item._id === id ? saved : item)
+      : [...current, saved],
+    )
+  }
+
+  async function deleteCourse(id) {
+    await courseRequest(`/${id}`, { method: 'DELETE' })
+    setCourses(current => current.filter(item => item._id !== id))
+  }
+
+  const status = error
+    ? <p role="alert">Could not load courses. {error}</p>
+    : <p role="status">Loading courses…</p>
+
+  function renderCoursePage(mode) {
+    return courses === null ? status : (
+      <CoursePage
+        key={mode}
+        mode={mode}
+        courses={courses}
+        onSave={saveCourse}
+        onDelete={deleteCourse}
+      />
+    )
+  }
+
+  return (
+    <HashRouter>
+      <nav className="navbar navbar-dark navy-nav mb-4">
+        <div className="container d-flex gap-3">
+          <Link className="navbar-brand" to={`${base}/`}>Group 1 Course Portal</Link>
+          <div className="d-flex gap-3">
+            <Link className="text-white" to={`${base}/`}>Home</Link>
+            <Link className="text-white" to={indexPath}>Courses</Link>
+            <Link className="text-white" to={addPath}>Add Course</Link>
+          </div>
+        </div>
+      </nav>
+
+      <main className="container pb-5">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path={`${base}/`} element={<Home />} />
+          <Route path={indexPath} element={
+            <>
+              <h1>Courses</h1>
+              {courses === null ? status : (
+                <>
+                  {courses.length === 0 && <p>No courses yet.</p>}
+                  <ul className="list-unstyled">
+                    {courses.map(course => (
+                      <li className="mb-3" key={course._id}>
+                        <Link to={`${indexPath}/${course._id}`}>
+                          {course.number} — {course.name}
+                        </Link>
+                        <p>{course.description}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          } />
+          <Route path={`${indexPath}/:id`} element={renderCoursePage('view')} />
+          <Route path={addPath} element={renderCoursePage('add')} />
+          <Route path={`${base}/edit-course/:id`} element={renderCoursePage('edit')} />
+          <Route path="*" element={<p>Page not found. <Link to={indexPath}>Go to Courses</Link></p>} />
+        </Routes>
+      </main>
+    </HashRouter>
   )
 }
